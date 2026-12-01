@@ -15,7 +15,7 @@ pipeline {
     }
 
     environment {
-        DOCKERHUB_CREDENTIALS = 'dockerhub-creds'
+        DOCKERHUB_CREDENTIALS = 'Dockerhub-creds'
         DOCKER_IMAGE = 'nsairun/task-manager'
         IMAGE_TAG = "${BUILD_NUMBER}"
     }
