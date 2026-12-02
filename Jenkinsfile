@@ -1,3 +1,5 @@
+@Library('jenkins-shared-library') _
+
 
 def pipelineLogic
 def selectedEnvironment
@@ -54,14 +56,20 @@ pipeline {
                 }
             }
         }
+       stage('Artifact') {
+            steps {
+                archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
+            }
+        }
 
         stage('Docker Build') {
             steps {
                 script {
-                    pipelineLogic.buildDockerImage(
-                        env.DOCKER_IMAGE,
-                        env.IMAGE_TAG
-                    )
+                    buildDockerImage(
+                       env.DOCKER_IMAGE,
+                       env.IMAGE_TAG
+                   )
+
                 }
             }
         }
