@@ -1,232 +1,367 @@
-# Task Manager API
+# Task Manager API — Jenkins CI/CD Learning Project
 
-A small Java 21 + Spring Boot REST API backed by MySQL. It is intentionally structured as a single application so you can learn Maven, unit testing, Docker, Jenkins pipelines, Docker Hub publishing, and deployment to an Ubuntu server without adding microservices or Kubernetes.
+A Java 21 and Spring Boot REST API backed by MySQL, built as a hands-on project for learning Jenkins automation and CI/CD.
+
+The project evolves from a manually configured Jenkins Freestyle job to Pipeline as Code and finally a Multibranch Pipeline. It also uses Docker for containerization and Docker Hub for image publishing.
+
+> **Project scope:** The current Jenkins Pipeline builds, tests, packages, builds a Docker image, and publishes it to Docker Hub. The environment-selection prompt is an exercise in Pipeline input handling; it does not currently perform a remote deployment.
+
+## Contents
+
+- [Technology stack](#technology-stack)
+- [Application overview](#application-overview)
+- [Run locally](#run-locally)
+- [Run with Docker Compose](#run-with-docker-compose)
+- [Jenkins CI/CD learning journey](#jenkins-cicd-learning-journey)
+- [Pipeline flow](#pipeline-flow)
+- [Jenkins configuration](#jenkins-configuration)
+- [Docker image publishing](#docker-image-publishing)
+- [Repository structure](#repository-structure)
+- [Security notes](#security-notes)
+- [Next learning milestone](#next-learning-milestone)
 
 ## Technology stack
 
-- Java 21, Spring Boot 3.5, Maven
-- Spring Web, Spring Data JPA, Jakarta Validation
-- MySQL 8, JUnit 5, Mockito
-- Docker, Docker Compose, Jenkins
+| Area | Technology |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 3.5.7 |
+| Build | Maven |
+| Persistence | Spring Data JPA |
+| Database | MySQL 8.4 |
+| Testing | JUnit 5, Mockito, Spring Boot Test |
+| Containerization | Docker, Docker Compose |
+| CI/CD | Jenkins |
+| Source control | Git, GitHub |
+| Image registry | Docker Hub |
+| Pipeline code | Jenkins Declarative Pipeline and Groovy helper script |
 
-## Architecture
+## Application overview
+
+The Task Manager is a REST API for managing tasks. Its main application layers are:
 
 ```text
 HTTP client
     |
     v
-TaskController --> TaskService --> TaskRepository --> MySQL
-       |               |
-       +-- DTOs        +-- Task entity / TaskStatus
+TaskController
+    |
+    v
+TaskService
+    |
+    v
+TaskRepository
+    |
+    v
+MySQL
 ```
 
-The controller handles HTTP requests, the service contains application logic, the repository handles database access, and the entity maps to the `tasks` table.
+The controller handles HTTP requests, the service contains application logic, the repository handles persistence, and JPA maps application entities to database tables.
 
-## Prerequisites
+The application listens on port `8080`.
 
-For local Maven execution: Java 21, Maven 3.9+, and a reachable MySQL 8 server.
-For the container workflow: Docker Engine and Docker Compose v2.
-For CI/CD: a Jenkins agent with Java 21, Maven, Docker CLI/daemon access, Git, and the SSH Agent plugin.
+### API endpoints
 
-## Run locally with Maven
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/tasks` | Create a task |
+| GET | `/api/tasks` | List tasks |
+| GET | `/api/tasks/{id}` | Retrieve a task |
+| PUT | `/api/tasks/{id}` | Update a task |
+| PATCH | `/api/tasks/{id}/status` | Update task status |
+| DELETE | `/api/tasks/{id}` | Delete a task |
 
-1. Create a MySQL database and user, then grant the user access to that database.
-2. Export the database settings in the terminal (replace the sample password):
+Task status values are `PENDING`, `IN_PROGRESS`, and `COMPLETED`.
+
+## Run locally
+
+### Prerequisites
+
+- Java 21
+- Maven 3.9 or later
+- MySQL 8.x
+
+Configure the database environment variables for your local MySQL instance. Use your own database credentials:
 
 ```bash
 export DB_HOST=localhost
 export DB_PORT=3306
 export DB_NAME=task_manager
 export DB_USER=task_user
-export DB_PASSWORD='replace_me'
+export DB_PASSWORD='your_local_password'
 ```
 
-3. Run tests and package the application:
+Run the tests and package the application:
 
 ```bash
 mvn clean test
 mvn clean package
 ```
 
-4. Start the API:
+Start the API:
 
 ```bash
 mvn spring-boot:run
 ```
 
-The API listens on `http://localhost:8080`.
+The API is available at `http://localhost:8080`.
 
 ## Run with Docker Compose
 
-Copy `.env.example` to `.env` and edit the passwords:
+Docker Compose starts the application and MySQL as separate services on a project network. The application connects to MySQL using the Compose service name `mysql`, not `localhost`.
+
+1. Create a local `.env` file with your own values. Do not commit this file.
+
+   Example:
+
+   ```dotenv
+   DB_NAME=task_manager
+   DB_USER=task_user
+   DB_PASSWORD=replace_with_a_strong_password
+   MYSQL_ROOT_PASSWORD=replace_with_a_different_strong_password
+   APP_PORT=8080
+   DOCKER_IMAGE=task-manager:local
+   ```
+
+2. Build and start the services:
+
+   ```bash
+   docker compose up --build -d
+   ```
+
+3. Check their status and application logs:
+
+   ```bash
+   docker compose ps
+   docker compose logs -f app
+   ```
+
+4. Test the API:
+
+   ```bash
+   curl http://localhost:8080/api/tasks
+   ```
+
+Stop the services:
 
 ```bash
-cp .env.example .env
-# Edit .env and replace both sample passwords.
-docker compose up --build -d
-docker compose ps
-docker compose logs -f app
+docker compose down
 ```
 
-Try `curl http://localhost:8080/api/tasks`. Stop the containers with `docker compose down`. Use `docker compose down -v` only if you intentionally want to delete the database volume and its data.
+Use `docker compose down -v` only when you intentionally want to delete the persistent MySQL volume and its data.
 
-The local Compose file publishes the API on the host port configured by `APP_PORT` (8080 by default). MySQL is not published to the host; the app reaches it through the Compose service name `mysql`.
+## Jenkins CI/CD learning journey
 
-## API endpoints
+This project was used to understand how Jenkins automation can evolve from a simple UI-configured job into reusable, branch-aware Pipeline as Code.
 
-All request and response bodies use JSON.
+### 1. Freestyle Project
 
-| Method | Path | Purpose | Success |
+The first implementation used a Jenkins Freestyle job. Build steps and post-build actions were configured through the Jenkins web interface.
+
+The workflow covered source checkout, Maven execution, Docker image creation, and running the application with Docker Compose.
+
+**What it taught:**
+- How Jenkins jobs and workspaces operate.
+- How to configure source control and build steps.
+- How Jenkins executes shell commands.
+- How build steps depend on one another.
+- How to inspect console output when a build fails.
+
+**Advantages:** approachable for simple jobs, quick to configure, and useful for learning Jenkins fundamentals.
+
+**Limitations:** configuration is stored mainly in Jenkins, is harder to review as code, and becomes difficult to maintain as the workflow grows.
+
+### 2. Single-branch Pipeline
+
+The next implementation moved the workflow into a version-controlled `Jenkinsfile`. Jenkins reads the Pipeline definition from the GitHub repository.
+
+The Pipeline uses Declarative Pipeline syntax and calls reusable functions from `scripts/pipelineLogic.groovy` using the Jenkins `load` step.
+
+**What it taught:**
+- Pipeline as Code.
+- Stages, steps, environment variables, and post-build conditions.
+- Jenkins tool configuration for Maven.
+- Credential binding for Docker Hub authentication.
+- Building and publishing Docker images.
+- Adding a manual input step to select an environment.
+- Extracting repeated logic into a Groovy helper file.
+
+**Advantages:** changes can be reviewed and versioned with the application, the workflow is easier to reproduce, and the Jenkinsfile makes the build process visible to the team.
+
+**Limitations:** a conventional single-branch Pipeline job is configured around one selected branch. Supporting several branches independently can require additional jobs or configuration.
+
+### 3. Declarative Pipeline and Scripted Pipeline
+
+These are two Pipeline syntax styles, rather than separate Jenkins job types.
+
+- **Declarative Pipeline** uses a structured format such as `pipeline`, `agent`, `stages`, `steps`, and `post`. It provides conventions and validation that make common CI/CD workflows easier to read.
+- **Scripted Pipeline** uses Groovy control flow more directly. It allows greater flexibility for dynamic logic, but the author is responsible for more of the structure and error handling.
+
+The Task Manager Jenkinsfile uses **Declarative Pipeline**. The file `scripts/pipelineLogic.groovy` contains reusable Groovy functions loaded by that Pipeline; using a Groovy helper does not make the overall Jenkinsfile a Scripted Pipeline.
+
+### 4. Multibranch Pipeline
+
+The next step was creating a Jenkins Multibranch Pipeline connected to the GitHub repository.
+
+Jenkins discovered these branches:
+
+- `main`
+- `develop`
+- `staging`
+
+Jenkins creates and manages a separate branch-specific Pipeline job for each discovered branch containing a Jenkinsfile. Each branch can therefore run its own version of the Pipeline definition.
+
+During setup, the `develop` and `staging` branches initially failed because their Jenkinsfiles referenced a Maven tool name that did not match the configured Jenkins tool. The configuration was corrected in each branch, committed, pushed, and the repository was rescanned. All three branch workflows then completed successfully, including Docker image publishing.
+
+**Advantages:** supports branch-specific CI, automatically discovers branches, and is useful for validating feature, development, and release workflows.
+
+**Limitations:** each branch's Jenkinsfile and configuration must be maintained carefully. Differences between branches can cause inconsistent results if changes are not propagated intentionally.
+
+### Comparison
+
+| Approach | Where workflow is defined | Best suited for | Main trade-off |
 |---|---|---|---|
-| POST | `/api/tasks` | Create a task | 201 Created |
-| GET | `/api/tasks` | List tasks | 200 OK |
-| GET | `/api/tasks/{id}` | Get one task | 200 OK |
-| PUT | `/api/tasks/{id}` | Replace title and description | 200 OK |
-| PATCH | `/api/tasks/{id}/status` | Change status | 200 OK |
-| DELETE | `/api/tasks/{id}` | Delete a task | 204 No Content |
+| Freestyle | Jenkins UI | Simple jobs and introductory automation | Harder to version and reproduce |
+| Single-branch Pipeline | Jenkinsfile in one configured branch | Pipeline as Code for one branch | Branch handling is less automatic |
+| Multibranch Pipeline | Jenkinsfile in each discovered branch | CI across several branches | Branch definitions need consistency |
+| Declarative syntax | Structured Jenkinsfile syntax | Standard, readable workflows | Less flexible for some dynamic logic |
+| Scripted syntax | Groovy Pipeline code | Highly customized workflows | More responsibility and complexity |
 
-Create a task:
+Freestyle, Single-branch Pipeline, and Multibranch Pipeline describe Jenkins job/workflow approaches. Declarative and Scripted describe how Pipeline logic is written.
 
-```bash
-curl -X POST http://localhost:8080/api/tasks   -H 'Content-Type: application/json'   -d '{"title":"Learn Jenkins","description":"Create my first pipeline"}'
+## Pipeline flow
+
+The current Multibranch Pipeline uses the root `Jenkinsfile` and the helper script `scripts/pipelineLogic.groovy`.
+
+```text
+GitHub branch
+     |
+     v
+  Checkout
+     |
+     v
+  Initialize
+     |
+     v
+Environment selection
+     |
+     v
+  Build & Test
+     |
+     v
+   Package
+     |
+     v
+  Docker Build
+     |
+     v
+   Docker Push
+     |
+     v
+ Success / Failure
 ```
 
-Change status:
+The main Jenkinsfile defines the stages and delegates implementation details to the Groovy helper.
 
-```bash
-curl -X PATCH http://localhost:8080/api/tasks/1/status   -H 'Content-Type: application/json'   -d '{"status":"IN_PROGRESS"}'
+### Current stages
+
+1. **Checkout** — checks out the source from the branch being built.
+2. **Initialize** — loads the Groovy helper and requests an environment selection.
+3. **Build & Test** — runs `mvn -B clean package`, which compiles, tests, and packages the application.
+4. **Package** — verifies the expected JAR and archives it in Jenkins.
+5. **Docker Build** — builds the container image using the project's Dockerfile.
+6. **Docker Push** — authenticates to Docker Hub using Jenkins credentials and pushes the image tags.
+7. **Post actions** — reports success or failure in the Jenkins build result.
+
+The environment selection is currently recorded and displayed by the Pipeline. It is not yet connected to a deployment stage.
+
+## Jenkins configuration
+
+The Jenkins setup used for this learning project includes:
+
+- Jenkins Pipeline and Multibranch Pipeline support.
+- Git integration.
+- A configured Maven installation named exactly `maven 3.10.2`.
+- Docker CLI access to a Docker daemon from the Jenkins environment.
+- A Docker Hub username/password credential.
+
+### Required Docker Hub credential
+
+Create a Jenkins credential with:
+
+- **Kind:** Username with password
+- **ID:** `dockerhub-creds`
+- **Username:** your Docker Hub username
+- **Password:** a Docker Hub access token
+
+The Jenkinsfile references the credential by ID. The token should never be written into the repository or printed in build logs.
+
+### Multibranch job setup
+
+1. Create a new Jenkins item and select **Multibranch Pipeline**.
+2. Add the GitHub repository as a branch source.
+3. Configure repository credentials if required.
+4. Set branch discovery behavior.
+5. Save and run **Scan Multibranch Pipeline Now**.
+6. Jenkins discovers branches containing a Jenkinsfile and creates branch-specific jobs.
+
+The repository used for this project is [Ntumnyuy-AWS/task-manager-jenkins](https://github.com/Ntumnyuy-AWS/task-manager-jenkins).
+
+## Docker image publishing
+
+The configured image repository is:
+
+```text
+nsairun/task-manager-pipeline
 ```
 
-Allowed status values: `PENDING`, `IN_PROGRESS`, `COMPLETED`. A missing task returns 404. Invalid input or an unknown status returns 400.
+The Pipeline uses the Jenkins build number as an image tag and currently also builds and pushes a `latest` tag.
 
-## Tests
+For example:
 
-```bash
-mvn clean test
+```text
+nsairun/task-manager-pipeline:<BUILD_NUMBER>
+nsairun/task-manager-pipeline:latest
 ```
 
-The service unit tests use JUnit 5 and Mockito to cover create, list, get-by-ID, update, delete, and missing-task behavior. These tests mock the repository, so a running MySQL instance is not required for this unit-test suite.
+**Important:** the current helper pushes `latest` for every branch. Since `main`, `develop`, and `staging` share the same Docker Hub repository, a build from one branch can overwrite the `latest` tag published by another branch. A future improvement is to use branch-specific tags (for example, `develop` and `staging`) and reserve `latest` for the intended release branch.
 
-## Build a Docker image
+## Repository structure
 
-```bash
-docker build -t task-manager:local .
-docker run --rm -p 8080:8080 \
-  -e DB_HOST=host.docker.internal -e DB_PORT=3306 \
-  -e DB_NAME=task_manager -e DB_USER=task_user -e DB_PASSWORD='replace_me' \
-  task-manager:local
+Key project files include:
+
+```text
+.
+├── Jenkinsfile
+├── scripts/
+│   └── pipelineLogic.groovy
+├── Dockerfile
+├── docker-compose.yml
+├── pom.xml
+└── src/
+    ├── main/
+    │   └── java/
+    └── test/
+        └── java/
 ```
 
-For Linux Docker Engine, `host.docker.internal` may need an explicit host-gateway mapping. Compose is the simpler recommended local setup because it provides service DNS for MySQL.
+- `Jenkinsfile` — Declarative Pipeline definition.
+- `scripts/pipelineLogic.groovy` — reusable Groovy functions used by the Jenkinsfile.
+- `Dockerfile` — multi-stage image build using Maven/Java 21 for compilation and a Java 21 JRE runtime image.
+- `docker-compose.yml` — local application and MySQL services.
+- `pom.xml` — Maven dependencies, build configuration, and Java version.
+- `src/main` — application source code.
+- `src/test` — automated tests.
 
-## Jenkins pipeline
+## Security notes
 
-The root `Jenkinsfile` contains Checkout, Build, Test, Package, Docker Build, Docker Push, and Deploy stages. It uses a build-number image tag and also updates `latest`.
+- Never commit `.env` files, database passwords, Docker Hub tokens, SSH private keys, or other credentials.
+- Use Jenkins Credentials rather than hardcoding secrets in Pipeline code.
+- Use unique, strong passwords for the application database and MySQL root account.
+- Keep MySQL off public interfaces unless there is a specific, secured reason to expose it.
+- Restrict who can modify Jenkinsfiles and who can run jobs that have access to credentials.
+- Treat Docker daemon access as highly privileged.
 
-### Jenkins prerequisites and credentials
+## Next learning milestone
 
-Install/enable Pipeline, Git, Credentials Binding, and SSH Agent plugins. The Jenkins agent needs Java 21, Maven 3.9+, Docker CLI and permission to access the Docker daemon, Git, and `ssh-agent`.
-
-Create these credentials in **Manage Jenkins → Credentials**:
-
-1. ID `dockerhub-creds`, type **Username with password**. Use your Docker Hub username and a Docker Hub access token as the password.
-2. ID `deploy-ssh-key`, type **SSH Username with private key**. Use the deployment Linux username and its private key.
-
-Edit the `environment` block in `Jenkinsfile`:
-- `DOCKER_IMAGE`: `YOUR_DOCKERHUB_USERNAME/task-manager`
-- `DEPLOY_HOST`: your Droplet public IP or DNS name
-- `DEPLOY_USER`: the non-root deployment user
-- `DEPLOY_DIR`: `/opt/task-manager` (or your chosen directory)
-
-Create a Pipeline job in Jenkins, configure its SCM repository and branch, and select **Pipeline script from SCM** so Jenkins reads the committed `Jenkinsfile`.
-
-The Build stage runs `mvn clean package`; Maven runs tests as part of package by default. The Test stage runs them explicitly again and publishes Surefire reports. Package archives the executable JAR. Docker Build creates the image, Docker Push logs in using the Jenkins credential, and Deploy uses SSH to update the server.
-
-> Security note: Jenkins credentials protect secrets from being written into the Jenkinsfile, but a trusted Jenkins agent and trusted pipeline source are still required. Restrict who can edit the pipeline and access credentials. Do not expose the Docker daemon socket to untrusted jobs.
-
-## Deploy to a DigitalOcean Ubuntu Droplet
-
-This is a simple single-server learning deployment. Use a firewall and SSH keys; do not expose MySQL publicly.
-
-### 1. Prepare the Droplet
-
-Create an Ubuntu Droplet. In its cloud firewall, allow SSH (22) only from your trusted IP where possible, and allow HTTP/HTTPS as needed. The production Compose file binds the app to `127.0.0.1:8080`, so it is not directly public; you can later put a reverse proxy in front of it.
-
-Connect over SSH and install Docker Engine plus the Docker Compose plugin using Docker's official Ubuntu installation instructions. Create a non-root deploy user and grant it Docker access if appropriate. Membership in the Docker group is effectively root-level access, so protect that account and its SSH key.
-
-### 2. Prepare the deployment directory
-
-On the Droplet:
-
-```bash
-sudo mkdir -p /opt/task-manager
-sudo chown "$USER":"$USER" /opt/task-manager
-cd /opt/task-manager
-```
-
-Create `/opt/task-manager/.env` on the server. Do not commit or copy it into Git. Example:
-
-```dotenv
-DB_NAME=task_manager
-DB_USER=task_user
-DB_PASSWORD=use_a_long_unique_random_secret
-MYSQL_ROOT_PASSWORD=use_a_different_long_unique_random_secret
-APP_PORT=8080
-```
-
-Restrict access:
-
-```bash
-chmod 600 .env
-```
-
-### 3. Configure SSH access from Jenkins
-
-Add the public key corresponding to the Jenkins `deploy-ssh-key` credential to the deploy user's `~/.ssh/authorized_keys` on the Droplet. Test SSH connectivity from the Jenkins agent. Verify the host key through a trusted channel before accepting it; the sample Jenkinsfile uses `accept-new` for first contact, which is convenient for a lab but is not a substitute for independently verifying the host fingerprint.
-
-### 4. Run the pipeline
-
-After pushing this project to GitHub and configuring the Jenkins job and credentials, run the pipeline. It pushes `YOUR_DOCKERHUB_USERNAME/task-manager:<BUILD_NUMBER>` and deploys that tag to the Droplet. The pipeline copies `deploy/docker-compose.prod.yml` to the server and runs `docker compose pull` and `docker compose up -d`.
-
-The Droplet must be able to pull the image. For a public Docker Hub repository no login is needed. For a private repository, configure a read-only Docker Hub credential on the Droplet and log in securely before pulling; do not put the token in the Compose file or Jenkinsfile.
-
-### 5. Verify
-
-On the Droplet:
-
-```bash
-cd /opt/task-manager
-docker compose ps
-docker compose logs -f app
-curl http://127.0.0.1:8080/api/tasks
-```
-
-The API is loopback-only by default. To make it available externally, configure a reverse proxy with HTTPS and keep the application/database containers on a private Docker network. Do not publish MySQL port 3306 to the internet.
-
-## Push this project to GitHub
-
-Create an empty GitHub repository, then from the project directory:
-
-```bash
-git init
-git add .
-git commit -m "Initial Task Manager API"
-git branch -M main
-git remote add origin git@github.com:YOUR_GITHUB_USERNAME/task-manager.git
-git push -u origin main
-```
-
-If you use HTTPS instead of SSH, use GitHub's supported authentication method; do not put a personal access token directly in the remote URL.
-
-## Suggested Jenkins learning exercises
-
-1. Break the build intentionally (for example, introduce a compile error) and observe which stages run.
-2. Add a test that fails, then inspect the JUnit report and pipeline result.
-3. Change the Docker image tag strategy and compare build-number tags with `latest`.
-4. Remove Docker permission from the Jenkins agent user and diagnose the Docker Build failure.
-5. Add a manual approval stage before Deploy, then test a rollback by redeploying an earlier image tag.
-6. Add a health-check verification step after deployment.
-
-## Important production notes
-
-This is a teaching project, not a hardened production service. `ddl-auto=update` is convenient for a small lab; production systems should use controlled database migrations. Configure backups, monitoring, HTTPS, secret rotation, and an appropriate reverse proxy before exposing it to real users.
+The next topic is **Jenkins Shared Libraries**. The goal is to move reusable Pipeline functionality into a separate Git repository so multiple Jenkins jobs and projects can share centrally maintained code, rather than keeping helper logic inside one application repository.
