@@ -1,5 +1,5 @@
-@Library('jenkins-shared-library') _
 
+@Library('jenkins-shared-library') _
 
 def pipelineLogic
 def selectedEnvironment
@@ -56,7 +56,8 @@ pipeline {
                 }
             }
         }
-       stage('Artifact') {
+
+        stage('Artifact') {
             steps {
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
@@ -66,10 +67,9 @@ pipeline {
             steps {
                 script {
                     buildDockerImage(
-                       env.DOCKER_IMAGE,
-                       env.IMAGE_TAG
-                   )
-
+                        env.DOCKER_IMAGE,
+                        env.IMAGE_TAG
+                    )
                 }
             }
         }
@@ -82,6 +82,20 @@ pipeline {
                         env.IMAGE_TAG,
                         env.DOCKERHUB_CREDENTIALS
                     )
+                }
+            }
+        }
+
+        stage('EC2 SSH Connection Test') {
+            steps {
+                sshagent(credentials: ['aws-ec2-ssh']) {
+                    sh '''
+                        ssh -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile=/var/jenkins_home/.ssh/known_hosts \
+                            ubuntu@51.21.182.159 \
+                            "whoami && hostname"
+                    '''
                 }
             }
         }
@@ -98,4 +112,3 @@ pipeline {
         }
     }
 }
-
