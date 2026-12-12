@@ -1,4 +1,6 @@
 
+@Library('jenkins-shared-library-task-managerApp') _
+
 def pipelineLogic
 def selectedEnvironment
 
@@ -16,7 +18,7 @@ pipeline {
 
     environment {
         DOCKERHUB_CREDENTIALS = 'dockerhub-creds'
-        DOCKER_IMAGE = 'nsairun/task-manager-pipeline'
+        DOCKER_IMAGE = 'nsairun/task-manager'
         IMAGE_TAG = "${BUILD_NUMBER}"
     }
 
@@ -31,9 +33,7 @@ pipeline {
             steps {
                 script {
                     pipelineLogic = load 'scripts/pipelineLogic.groovy'
-
                     selectedEnvironment = pipelineLogic.selectEnvironment()
-
                     pipelineLogic.initialize(selectedEnvironment)
                 }
             }
@@ -55,10 +55,17 @@ pipeline {
             }
         }
 
+        stage('Artifact') {
+            steps {
+                archiveArtifacts artifacts: 'target/*.jar',
+                                 fingerprint: true
+            }
+        }
+
         stage('Docker Build') {
             steps {
                 script {
-                    pipelineLogic.buildDockerImage(
+                    buildDockerImage(
                         env.DOCKER_IMAGE,
                         env.IMAGE_TAG
                     )
@@ -77,6 +84,18 @@ pipeline {
                 }
             }
         }
+
+        stage('EC2 SSH Connection Test') {
+            steps {
+                script {
+                    testEc2Connection(
+                        '51.21.182.159',
+                        'ubuntu',
+                        'aws-ec2-ssh'
+                    )
+                }
+            }
+        }
     }
 
     post {
@@ -90,4 +109,3 @@ pipeline {
         }
     }
 }
-
