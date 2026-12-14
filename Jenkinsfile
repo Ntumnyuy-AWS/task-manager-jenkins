@@ -96,7 +96,25 @@ pipeline {
                 }
             }
         }
+
+
+        stage('Deploy to EC2') {
+            steps {
+                script {
+                    deployToEc2(
+                        '51.21.182.159',
+                        'ubuntu',
+                        'aws-ec2-ssh',
+                        env.DOCKER_IMAGE,
+                        env.IMAGE_TAG,
+                        '/home/ubuntu/task-manager-deployment'
+                    )
+                }
+            }
+        }
+
     }
+
 
     post {
         success {
